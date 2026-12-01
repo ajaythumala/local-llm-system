@@ -1,0 +1,1460 @@
+:root {
+  --bg: #17181b;
+  --card: #222429;
+  --card-border: #31343b;
+  --card-border-hover: #3e424a;
+  --field: #1a1c20;
+  --field-border: #2e3137;
+  --text: #e7e8ea;
+  --text-soft: #b4b8c0;
+  --text-muted: #6d727c;
+  --accent: #7c8cff;
+  --accent-hover: #919eff;
+  --accent-ring: rgba(124, 140, 255, 0.25);
+  --line: #454952;
+  --radius: 12px;
+  --radius-sm: 7px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+}
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg);
+  font-family: var(--font);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+#canvas {
+  position: fixed;
+  inset: 0;
+  cursor: grab;
+}
+#canvas.panning {
+  cursor: grabbing;
+}
+#world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+/* While panning or zooming: move the drawn picture, don't redraw it */
+#world.moving {
+  will-change: transform;
+}
+#world.moving .box {
+  transition: none;
+}
+
+/* ---- Node card ---- */
+.box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 32px 12px 12px;
+  box-sizing: border-box;
+  background-color: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.28);
+  cursor: move;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.box:hover {
+  border-color: var(--card-border-hover);
+}
+/* Purple halo: the selected box (clicked anywhere but a button). While its
+   input is being typed in, the halo moves to the input instead. */
+.box.selected:not(:has(.input:focus)) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring), 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+/* Small grip at the top: a hint that the card can be dragged */
+.box::before {
+  content: '';
+  position: absolute;
+  top: 13px;
+  left: 50%;
+  width: 28px;
+  height: 4px;
+  margin-left: -14px;
+  border-radius: 2px;
+  background-color: var(--card-border-hover);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.box:hover::before {
+  opacity: 1;
+}
+
+/* ---- Text areas ---- */
+.input, .output {
+  font: 14px/1.5 var(--font);
+  color: var(--text);
+  background-color: var(--field);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  box-sizing: border-box;
+  user-select: text;
+  cursor: text;
+}
+.input {
+  flex: none;
+  min-height: 62px;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  transition: border-color 0.15s;
+}
+/* Placeholder for the editable input when it's empty */
+.input.empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.output {
+  flex: none;
+  overflow-wrap: anywhere;
+  color: var(--text-soft);
+  background-color: transparent;
+  border-color: transparent;
+  border-top: 1px solid var(--field-border);
+  border-radius: 0;
+  padding: 10px 2px 0;
+}
+
+/* ---- Controls row: model + root (joined), Think, speed, Send ---- */
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.controls > *, .model-group > *, .cons-group > * {
+  height: 28px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  font: 500 12.5px var(--font);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.controls > *:focus-visible, .model-group > *:focus-visible, .cons-group > *:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+/* Speed numbers: on the reply's top line, beside Thinking and left of the
+   copy button (in a row of their own above the reply when there's no thinking) */
+.output-field > .speed {
+  position: absolute;
+  top: 8px;
+  right: 30px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 2px;
+  cursor: default;
+  font: 11.5px var(--font);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.play {
+  margin-left: auto; /* right-aligned in the controls row */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 10px;
+  background-color: #e7e8ea; /* monochrome: light on dark */
+  color: #17181b;
+  border: none;
+}
+.output-field:has(> .think.hidden) > .speed {
+  position: static;
+  justify-content: flex-end;
+  padding: 8px 30px 0 0;
+  border-top: 1px solid var(--field-border);
+}
+.output-field:has(> .think.hidden) > .speed:not(.hidden) ~ .status,
+.output-field:has(> .think.hidden) > .speed:not(.hidden) ~ .output {
+  border-top: none;
+}
+.play:hover {
+  background-color: #ffffff;
+}
+.play svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Model dropdown and root button: one joined box, two buttons */
+.model-group {
+  display: flex;
+  cursor: default;
+}
+.model {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  padding: 0 26px 0 10px;
+  color: var(--text-soft);
+  background-color: var(--field);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='%236d727c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.model:hover {
+  color: var(--text);
+}
+.root-btn {
+  width: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--text-muted);
+  background-color: var(--field);
+  border: 1px solid var(--field-border);
+  border-left: none;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.root-btn:hover {
+  color: var(--accent);
+}
+.model-group:hover .model, .model-group:hover .root-btn {
+  border-color: #3d414a;
+}
+.root-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Consolidate, Undo, Save, Edit: one joined box, four buttons */
+.cons-group {
+  display: flex;
+  cursor: default;
+}
+.cons-group > button {
+  min-width: 28px;
+  padding: 0 8px;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  background-color: var(--field);
+  border: 1px solid var(--field-border);
+  border-left: none;
+  border-radius: 0;
+  white-space: nowrap;
+}
+.cons-group > button:first-child {
+  border-left: 1px solid var(--field-border);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.cons-group > button:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.cons-group:hover > button { border-color: #3d414a; }
+.cons-group svg { width: 13px; height: 13px; flex: none; }
+
+.cons-group > button:not(:disabled):hover { color: var(--text); }
+.cons-group > button:disabled { opacity: 0.4; cursor: default; }
+.cons-group > .cons-btn:not(:disabled):hover { color: var(--accent); }
+.cons-group > .cons-btn.busy { color: var(--accent); opacity: 1; }
+/* Waiting for Undo or Save: those two stand out */
+.cons-group.pending > .cons-undo,
+.cons-group.pending > .cons-save { color: var(--text-soft); }
+.cons-group.pending > .cons-save { color: var(--accent); }
+
+/* ---- Connector lines ---- */
+.lines {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.lines path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* ---- Faint + beside the first and last child: hints for "New branch" ---- */
+.side-plus {
+  position: absolute;
+  top: 61px;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--card-border-hover);
+  border-radius: 50%;
+  color: var(--text-muted);
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+.side-plus.left { left: -32px; }
+.side-plus.right { right: -32px; }
+.side-plus.bottom { top: auto; bottom: -37px; left: 50%; transform: translateX(-50%); }
+.side-plus svg { width: 10px; height: 10px; }
+/* The + hints are clickable and sit above neighbouring boxes */
+.side-plus {
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 4;
+  background-color: var(--bg);
+}
+.side-plus:hover, .side-plus.lit {
+  opacity: 1;
+  color: var(--accent);
+  border-color: var(--accent);
+  border-style: solid;
+}
+/* The box a shown preview belongs to */
+.box.ghost-parent {
+  border-color: rgba(124, 140, 255, 0.6);
+}
+.ghost-layer { z-index: 3; }
+
+/* Faint connector in the preview */
+.lines path.ghost-line {
+  stroke: var(--accent);
+  stroke-opacity: 0.45;
+  stroke-dasharray: 5 5;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Small X next to + that deletes everything below a node */
+/* Holds the X; hovering it opens the button box (Delete, Consolidate, Undo,
+   Save, Edit) in the same spot */
+.kids-tools {
+  position: absolute;
+  left: 50%;
+  bottom: -39px;
+  transform: translateX(-50%);
+  z-index: 5;
+  height: 28px;
+  min-width: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.kids-tools > .cons-group { display: none; }
+.kids-tools:hover > .cons-group, .kids-tools.pending > .cons-group,
+.kids-tools:focus-within > .cons-group { display: flex; }
+.kids-tools:hover > .kids-x, .kids-tools.pending > .kids-x,
+.kids-tools:focus-within > .kids-x { display: none; }
+.kids-tools .cons-group > button { background-color: var(--card); }
+.cons-group > .cons-del:not(:disabled):hover { color: #ff7b7b; }
+.kids-x {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--card-border-hover);
+  border-radius: 50%;
+  background-color: var(--card);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.box:hover .kids-x, .kids-x:focus-visible, .kids-x:hover { opacity: 1; }
+.kids-x:hover {
+  color: #ff7b7b;
+  border-color: rgba(255, 90, 90, 0.5);
+  background-color: rgba(255, 90, 90, 0.12);
+}
+.kids-x svg { width: 8px; height: 8px; }
+
+/* ---- Close ---- */
+.close {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+.close:hover {
+  background-color: rgba(255, 90, 90, 0.15);
+  color: #ff7b7b;
+}
+/* On a box, the whole top-right corner square deletes it (easier to hit) */
+.box > .close {
+  top: 0;
+  right: 0;
+  width: 34px;
+  height: 30px;
+  border-radius: 0 var(--radius) 0 9px;
+}
+.close svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* ---- Copy buttons (top-right of input and output, shown on hover) ---- */
+.field {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.field > .input, .field > .output {
+  padding-right: 36px;
+}
+.copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  background-color: var(--card);
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+}
+.field.output-field .copy {
+  top: 8px;
+  right: 0;
+}
+.field:hover .copy, .copy:focus-visible, .copy.copied {
+  opacity: 1;
+}
+.copy:hover {
+  color: var(--text);
+  border-color: #3d414a;
+}
+.copy svg {
+  width: 13px;
+  height: 13px;
+}
+.copy.copied {
+  color: #6fd08c;
+  border-color: rgba(111, 208, 140, 0.45);
+}
+/* Small "Copied" label next to the button */
+.copy.copied::before {
+  content: 'Copied';
+  position: absolute;
+  right: 30px;
+  padding: 2px 7px;
+  font: 500 11.5px var(--font);
+  color: #6fd08c;
+  background-color: var(--card);
+  border: 1px solid rgba(111, 208, 140, 0.35);
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+/* ---- Status line above a reply ---- */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 2px 0;
+  border-top: 1px solid var(--field-border);
+  font: 12.5px/1.4 var(--font);
+  color: var(--text-muted);
+}
+.status + .output {
+  border-top: none;
+}
+.status.hidden + .output {
+  border-top: 1px solid var(--field-border);
+}
+.status.error {
+  color: #ff7b7b;
+}
+.output:empty {
+  display: none;
+}
+.spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--card-border-hover);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex: none;
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.play.stop {
+  background-color: var(--field);
+  color: var(--text);
+  border: 1px solid var(--card-border-hover);
+}
+.play.stop:hover {
+  background-color: #2a2d33;
+}
+
+/* ---- "System" box at the top of a tree's first node ---- */
+.system {
+  flex: none;
+  border: 1px dashed var(--card-border-hover);
+  border-radius: var(--radius-sm);
+  background-color: rgba(124, 140, 255, 0.04);
+}
+.system-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font: 600 10.5px var(--font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  text-align: left;
+}
+.system-head:hover { color: var(--text-soft); }
+.system-head .chev { width: 9px; height: 9px; flex: none; transition: transform 0.15s; }
+.system.open .system-head .chev { transform: rotate(90deg); }
+.system-head .preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font: 400 12px var(--font);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.system.open .system-head .preview { display: none; }
+.system-text {
+  display: none;
+  padding: 0 10px 9px;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12.5px/1.5 var(--font);
+  color: var(--text-soft);
+  user-select: text;
+  cursor: text;
+}
+.system.open .system-text { display: block; }
+.system-text:empty::before {
+  content: 'No general instructions. Type some here, or leave it empty.';
+  color: var(--text-muted);
+}
+
+/* ---- Pasted-text chip inside the input ---- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 1px 2px;
+  padding: 2px 4px 2px 8px;
+  vertical-align: middle;
+  font: 500 12.5px/20px var(--font);
+  color: var(--text);
+  background-color: rgba(124, 140, 255, 0.12);
+  border: 1px solid rgba(124, 140, 255, 0.35);
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition: background-color 0.15s;
+}
+.chip:hover {
+  background-color: rgba(124, 140, 255, 0.22);
+}
+.chip .chip-icon {
+  width: 12px;
+  height: 12px;
+  color: var(--accent);
+}
+.chip .chip-size {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.chip .chip-x {
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+.chip .chip-x:hover {
+  background-color: rgba(255, 90, 90, 0.15);
+  color: #ff7b7b;
+}
+.chip .chip-x svg {
+  width: 8px;
+  height: 8px;
+}
+
+/* ---- Window that shows a pasted text in full ---- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background-color: rgba(0, 0, 0, 0.55);
+}
+.modal {
+  width: min(760px, 100%);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--card);
+  border: 1px solid var(--card-border-hover);
+  border-radius: var(--radius);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  font-family: var(--font);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 14px 12px 18px;
+  border-bottom: 1px solid var(--card-border);
+}
+.modal-title {
+  font: 600 14px var(--font);
+  color: var(--text);
+}
+.modal-size {
+  font: 12.5px var(--font);
+  color: var(--text-muted);
+  flex: 1;
+}
+.modal .close {
+  position: static;
+}
+.modal-body {
+  margin: 0;
+  padding: 16px 18px 18px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-soft);
+  user-select: text;
+}
+
+/* ---- Width handle on the right edge ---- */
+.width-handle {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  right: -5px;
+  width: 10px;
+  cursor: ew-resize;
+}
+.width-handle::after {
+  content: '';
+  position: absolute;
+  top: 34px;
+  left: 3px;
+  width: 4px;
+  height: 32px;
+  border-radius: 2px;
+  background-color: var(--text-muted);
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+.box:hover .width-handle::after {
+  opacity: 0.8;
+}
+.width-handle:hover::after {
+  opacity: 1;
+  background-color: var(--accent);
+}
+
+
+/* ---- Thinking on/off switch ---- */
+.think-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px 0 8px;
+  color: var(--text-muted);
+  background-color: transparent;
+  border: 1px solid var(--field-border);
+  user-select: none;
+}
+.think-toggle:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.think-toggle:hover:not(:disabled) {
+  color: var(--text-soft);
+  border-color: #3d414a;
+}
+.think-toggle .track {
+  position: relative;
+  width: 24px;
+  height: 14px;
+  border-radius: 7px;
+  background-color: #3a3d44;
+  transition: background-color 0.15s;
+}
+.think-toggle .track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #c9ccd2;
+  transition: transform 0.15s;
+}
+.think-toggle.on {
+  color: var(--text-soft);
+}
+.think-toggle.on .track {
+  background-color: #c9ccd2; /* monochrome */
+}
+.think-toggle.on .track::after {
+  transform: translateX(10px);
+  background-color: #17181b;
+}
+
+/* ---- Collapsible thinking section above the answer ---- */
+.think {
+  padding-top: 10px;
+  border-top: 1px solid var(--field-border);
+}
+.think + .status {
+  border-top: none;
+}
+.think:not(.hidden) ~ .output {
+  border-top: none;
+}
+.think-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 8px 3px 6px;
+  margin-left: -6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 12.5px var(--font);
+  cursor: pointer;
+}
+.think-head:hover {
+  color: var(--text-soft);
+  background-color: rgba(255, 255, 255, 0.04);
+}
+.think-head .chev {
+  width: 10px;
+  height: 10px;
+  transition: transform 0.15s;
+}
+.think.open .think-head .chev {
+  transform: rotate(90deg);
+}
+.think-body {
+  display: none;
+  margin: 6px 0 2px 2px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--card-border-hover);
+  overflow-wrap: anywhere;
+  font: 12.5px/1.55 var(--font);
+  color: var(--text-muted);
+  user-select: text;
+  cursor: text;
+}
+.think.open .think-body {
+  display: block;
+}
+
+/* ---- Markdown in replies (and in the thinking section) ---- */
+.output > :first-child, .think-body > :first-child { margin-top: 0; }
+.output > :last-child, .think-body > :last-child { margin-bottom: 0; }
+.output p, .think-body p { margin: 0 0 0.7em; }
+.output ul, .think-body ul, .output ol, .think-body ol { margin: 0 0 0.7em; padding-left: 1.4em; }
+.output li, .think-body li { margin: 0.2em 0; }
+.output h1, .think-body h1, .output h2, .think-body h2, .output h3, .think-body h3, .output h4, .think-body h4 {
+  margin: 1em 0 0.5em;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.output h1, .think-body h1 { font-size: 1.3em; }
+.output h2, .think-body h2 { font-size: 1.15em; }
+.output h3, .think-body h3, .output h4, .think-body h4 { font-size: 1em; }
+.output strong, .think-body strong { color: var(--text); font-weight: 600; }
+.output a, .think-body a { color: var(--accent); }
+.output code, .think-body code {
+  font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: var(--field);
+  border: 1px solid var(--field-border);
+}
+.output pre, .think-body pre {
+  margin: 0 0 0.7em;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--field);
+  border: 1px solid var(--field-border);
+  white-space: pre-wrap;
+}
+.output pre code, .think-body pre code {
+  padding: 0;
+  border: none;
+  background: none;
+}
+.output blockquote, .think-body blockquote {
+  margin: 0 0 0.7em;
+  padding-left: 12px;
+  border-left: 2px solid var(--card-border-hover);
+  color: var(--text-muted);
+}
+.output hr, .think-body hr {
+  border: none;
+  border-top: 1px solid var(--field-border);
+  margin: 1em 0;
+}
+.output table, .think-body table {
+  border-collapse: collapse;
+  margin: 0 0 0.7em;
+}
+.output th, .think-body th, .output td, .think-body td {
+  border: 1px solid var(--field-border);
+  padding: 4px 8px;
+  text-align: left;
+}
+.output .katex, .think-body .katex { font-size: 1.08em; }
+.output .katex-display, .think-body .katex-display { margin: 0.6em 0; }
+.output .math-error, .think-body .math-error { color: #ff7b7b; }
+
+/* Keep Markdown inside the thinking quieter than the answer */
+.think-body strong, .think-body h1, .think-body h2, .think-body h3, .think-body h4 {
+  color: var(--text-soft);
+}
+.think-body code, .think-body pre {
+  background-color: rgba(0, 0, 0, 0.15);
+}
+.think-body .katex { font-size: 1em; }
+.think-body a { color: inherit; }
+
+/* ---- Quiet stats line under a reply ---- */
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 10px;
+  font: 11.5px/1.4 var(--font);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.stats .stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.stats .ctx-bar {
+  position: relative;
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--card-border-hover);
+  overflow: hidden;
+}
+.stats .ctx-bar span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background-color: var(--accent);
+}
+.stats .ctx-bar.warn span { background-color: #e5b454; }
+.stats .ctx-bar.full span { background-color: #ff6b6b; }
+
+/* ---- Ghost box: hover below / beside nodes to add one ---- */
+#ghost {
+  position: absolute;
+  z-index: 3; /* above neighbouring boxes, so it's never hidden */
+  box-sizing: border-box;
+  border: 1.5px dashed rgba(124, 140, 255, 0.7);
+  border-radius: var(--radius);
+  background-color: rgba(124, 140, 255, 0.1);
+  opacity: 0.85;
+  cursor: pointer;
+}
+#ghost.fade-down {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
+}
+#ghost.fade-left {
+  -webkit-mask-image: linear-gradient(to left, #000 0%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 0%, transparent 100%);
+}
+#ghost.fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, transparent 100%);
+}
+#ghost .ghost-hint {
+  position: absolute;
+  top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font: 500 12.5px var(--font);
+  pointer-events: none;
+}
+#ghost.fade-down .ghost-hint { left: 50%; transform: translateX(-50%); }
+/* Side previews: the text sits level with the + (its middle is 74px down the box) */
+#ghost.fade-left .ghost-hint, #ghost.fade-right .ghost-hint { top: 72.5px; transform: translateY(-50%); }
+#ghost.fade-left .ghost-hint { right: 16px; }
+#ghost.fade-right .ghost-hint { left: 16px; }
+#ghost .ghost-hint svg { width: 11px; height: 11px; }
+/* Between two children: the + alone, in the middle, level with the + hint */
+#ghost.fade-mid .ghost-hint { top: 72.5px; left: 50%; transform: translate(-50%, -50%); }
+#ghost.fade-mid .ghost-hint span { display: none; }
+
+/* ---- Top-left: spaces menu and save state ---- */
+#spacebar {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 12.5px var(--font);
+}
+#space-btn, #space-rename {
+  height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 11px;
+  border-radius: 9px;
+  color: var(--text);
+  background-color: rgba(34, 36, 41, 0.92);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  font: 500 13px var(--font);
+}
+#space-btn {
+  cursor: pointer;
+  max-width: 320px;
+}
+#space-btn:hover { border-color: var(--card-border-hover); }
+#space-btn .name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#space-btn svg { width: 13px; height: 13px; flex: none; color: var(--text-muted); }
+#space-btn .chev { width: 10px; height: 10px; transform: rotate(90deg); }
+#space-rename {
+  width: 240px;
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+#save-state {
+  color: var(--text-muted);
+  font-size: 12px;
+  transition: color 0.2s;
+}
+#save-state.error { color: #ff7b7b; }
+#space-menu {
+  position: absolute;
+  top: 38px;
+  left: 0;
+  min-width: 240px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 5px;
+  border-radius: 10px;
+  background-color: var(--card);
+  border: 1px solid var(--card-border-hover);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+#space-menu button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-soft);
+  font: 13px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+#space-menu button:hover { background-color: rgba(255, 255, 255, 0.05); color: var(--text); }
+#space-menu button.current { color: var(--text); }
+#space-menu button.current::after {
+  content: '';
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--accent);
+}
+#space-menu button svg { width: 12px; height: 12px; color: var(--text-muted); }
+#space-menu button.danger:hover { color: #ff7b7b; background-color: rgba(255, 90, 90, 0.08); }
+#space-menu button.danger:hover svg { color: #ff7b7b; }
+/* Confirm dialog (reuses the pasted-text window look) */
+.confirm .modal { width: min(420px, 100%); }
+.confirm-body {
+  padding: 16px 18px 6px;
+  color: var(--text-soft);
+  font: 13.5px/1.5 var(--font);
+}
+.confirm-body b { color: var(--text); font-weight: 600; }
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 18px 16px;
+}
+.confirm-actions button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  font: 500 13px var(--font);
+  cursor: pointer;
+}
+.confirm-actions .cancel {
+  color: var(--text-soft);
+  background: transparent;
+  border: 1px solid var(--card-border-hover);
+}
+.confirm-actions .cancel:hover { color: var(--text); }
+.confirm-actions .ok {
+  color: #fff;
+  background-color: #d9534f;
+  border: none;
+}
+.confirm-actions .ok:hover { background-color: #e5605c; }
+#space-menu .sep {
+  height: 1px;
+  margin: 5px 4px;
+  background-color: var(--card-border);
+}
+#space-menu .label {
+  padding: 6px 9px 4px;
+  color: var(--text-muted);
+  font: 500 11px var(--font);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* ---- Top-right status: backend and loaded model ---- */
+#statusbar {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  font: 500 12px var(--font);
+  pointer-events: none;
+}
+/* Status button with the backend/model details in a small drop-down */
+#status-wrap { position: relative; pointer-events: auto; }
+#status-btn { cursor: pointer; font: inherit; }
+#status-btn:hover { color: var(--text); border-color: var(--card-border-hover); }
+#status-pop {
+  position: absolute;
+  top: 38px;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+#prompt-btn, #cons-prompt-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  font: inherit;
+}
+#prompt-btn svg, #cons-prompt-btn svg { width: 11px; height: 11px; color: var(--text-muted); }
+#prompt-btn:hover, #cons-prompt-btn:hover { color: var(--text); border-color: var(--card-border-hover); }
+#prompt-btn:hover svg, #cons-prompt-btn:hover svg { color: var(--accent); }
+
+/* ---- Default General Instructions editor window ---- */
+.prompt-editor .modal { width: min(680px, 100%); }
+.prompt-editor .modal-size { flex: 1; }
+.prompt-editor textarea {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 36px);
+  min-height: 240px;
+  margin: 14px 18px 0;
+  padding: 10px 12px;
+  resize: vertical;
+  outline: none;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--field-border);
+  background-color: var(--field);
+  color: var(--text);
+  font: 13px/1.55 var(--font);
+}
+.prompt-editor textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.prompt-editor .confirm-actions .reset {
+  margin-right: auto;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  padding: 0 4px;
+}
+.prompt-editor .confirm-actions .reset:hover { color: var(--text); }
+.prompt-editor .confirm-actions .ok { background-color: var(--accent); }
+.prompt-editor .confirm-actions .ok:hover { background-color: var(--accent-hover); }
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  color: var(--text-soft);
+  background-color: rgba(34, 36, 41, 0.92);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+.pill .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--text-muted);
+}
+.pill.up .dot { background-color: #4cc38a; box-shadow: 0 0 0 3px rgba(76, 195, 138, 0.18); }
+.pill.down .dot { background-color: #ff6b6b; box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.18); }
+.pill.busy .dot { background-color: #e5b454; box-shadow: 0 0 0 3px rgba(229, 180, 84, 0.18); }
+.pill .muted { color: var(--text-muted); }
+
+/* ---- "Switching to…" popup that pauses the page ---- */
+#switching {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(10, 11, 13, 0.55);
+  backdrop-filter: blur(2px);
+  font-family: var(--font);
+}
+#switching.hidden { display: none; }
+#switching .card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 22px;
+  border-radius: var(--radius);
+  background-color: var(--card);
+  border: 1px solid var(--card-border-hover);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+  font: 500 14px var(--font);
+}
+#switching .sub {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font: 12.5px var(--font);
+}
+#switching .spinner {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+}
+
+/* ---- Quotes from earlier replies ---- */
+/* Text picked from an earlier reply, waiting for Enter */
+.quote-pick {
+  color: var(--text-soft);
+  background-color: rgba(124, 140, 255, 0.12);
+  border-bottom: 1px dashed rgba(124, 140, 255, 0.6);
+}
+.quote-ghost {
+  color: var(--text-muted);
+  opacity: 0.75;
+  pointer-events: none;
+  user-select: none;
+}
+::highlight(quote-ref-active) {
+  background-color: rgba(124, 140, 255, 0.42);
+  color: #fff;
+}
+::highlight(quote-ref) {
+  background-color: rgba(124, 140, 255, 0.18);
+}
+.quote-links {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 5;
+}
+.quote-links path.hit {
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+}
+.quote-links path.active {
+  stroke-opacity: 0.95;
+  stroke-width: 2.5;
+}
+.quote-links path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-opacity: 0.45;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* Floating "Quote / Quote in new branch" bar over selected reply text */
+#quote-bar {
+  position: fixed;
+  z-index: 15;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background-color: var(--card);
+  border: 1px solid var(--card-border-hover);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-family: var(--font);
+}
+#quote-bar button {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-soft);
+  font: 500 12.5px var(--font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+#quote-bar button:hover {
+  background-color: rgba(124, 140, 255, 0.15);
+  color: var(--text);
+}
+
+/* ---- Zoomed-out labels ---- */
+#world.labels .box > *:not(.node-label),
+#world.labels #ghost,
+#world.labels .quote-links { visibility: hidden; }
+/* A line you clicked stays visible when that zooms out this far (only it) */
+#world.labels .quote-links.keep-one { visibility: visible; }
+#world.labels .quote-links.keep-one path:not(.kept) { visibility: hidden; }
+#world.labels .box::before { display: none; }
+.node-label { display: none; }
+#world.labels .node-label {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 8%;
+  text-align: center;
+  font: 600 calc(var(--label-size, 15px) * var(--label-fit, 1))/1.2 var(--font);
+  color: var(--text);
+  overflow: hidden;
+}
+.label-text {
+  min-width: 1em;
+  max-width: 100%;
+  padding: 0.1em 0.35em;
+  border-radius: 0.3em;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.label-text:hover { background-color: rgba(255, 255, 255, 0.06); }
+.label-text.editing {
+  outline: none;
+  user-select: text;
+  color: var(--text);
+  background-color: var(--field);
+  box-shadow: 0 0 0 0.15em var(--accent);
+}
+#world.labels .node-label.pending { color: var(--text-muted); font-weight: 500; }
+
+/* Bottom right: zoom % and gear (label settings) */
+#zoom-bar {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 3px 3px 11px;
+  border-radius: 999px;
+  background-color: rgba(34, 36, 41, 0.92);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  font: 500 12px var(--font);
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+#zoom-bar .zoom-pct { min-width: 38px; }
+#zoom-bar button {
+  height: 26px;
+  min-width: 26px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+#zoom-bar button:hover { color: var(--text); background-color: rgba(255, 255, 255, 0.06); }
+#zoom-bar button svg { width: 15px; height: 15px; }
+.setting-label {
+  display: block;
+  margin: 14px 18px 0;
+  font: 500 12.5px var(--font);
+  color: var(--text-soft);
+}
+.setting-label + textarea { margin-top: 6px; }
+.setting-label .zoom-input {
+  width: 64px;
+  margin: 0 4px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--field-border);
+  background-color: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+/* ---- Find (Control+F) ---- */
+#find-bar {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 10px;
+  background-color: rgba(34, 36, 41, 0.97);
+  border: 1px solid var(--card-border-hover);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  font: 500 12.5px var(--font);
+}
+#find-bar input {
+  width: 220px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+#find-bar .find-count {
+  min-width: 54px;
+  text-align: right;
+  padding-right: 4px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#find-bar.none .find-count { color: #ff7b7b; }
+#find-bar button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+#find-bar button:hover { color: var(--text); background-color: rgba(255, 255, 255, 0.06); }
+#find-bar button svg { width: 12px; height: 12px; }
+/* Matching boxes keep a yellow halo, so they show when zoomed out too */
+.box.find-hit {
+  border-color: rgba(250, 204, 21, 0.7);
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.28), 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+.box.find-current {
+  border-color: #facc15;
+  box-shadow: 0 0 0 5px rgba(250, 204, 21, 0.45), 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+::highlight(find-match) {
+  background-color: rgba(250, 204, 21, 0.35);
+  color: #fff;
+}
+::highlight(find-current) {
+  background-color: #facc15;
+  color: #17181b;
+}
+
+/* ---- Notes (Option + click): a box with just text, no model ---- */
+.box.note-box {
+  background-color: #2a2717;
+  border-color: rgba(250, 204, 21, 0.28);
+}
+.box.note-box:hover { border-color: rgba(250, 204, 21, 0.5); }
+.note-box .controls, .note-box .output-field { display: none; }
+.note-box .cons-group > :not(.cons-del) { display: none; }

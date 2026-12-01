@@ -1,0 +1,19 @@
+# Saved canvases hold your chats
+spaces/
+
+# Model weights are large; download them (see README)
+backend/models/
+*.gguf
+.cache/
+
+# Runtime and Python
+backend/logs/
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Your own settings (edited default prompt)
+settings.json

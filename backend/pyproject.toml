@@ -1,0 +1,11 @@
+[project]
+name = "backend"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.165.0",
+    "httpx>=0.29.0",
+    "huggingface-hub>=2.5.0",
+    "send2trash>=2.2.0",
+    "uvicorn[standard]>=0.54.0",
+]
